@@ -308,6 +308,8 @@ export function useReminders(dueCount: number, lastReviewDate: string | null) {
 
   // --- Core: fire a notification if conditions are met ---
   const maybeFireNotification = useCallback(async () => {
+    // Reminders are delivered by server-sent Web Push; this local fallback is disabled.
+    return;
     const { enabled, time } = stateRef.current;
     if (!enabled) return;
     if (!('Notification' in window)) return;
