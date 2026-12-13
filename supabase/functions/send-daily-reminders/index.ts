@@ -11,6 +11,7 @@ const corsHeaders = {
 type ReminderUser = {
   user_id: string;
   reminder_time: string | null;
+  timezone: string | null;
 };
 
 type PushSubRow = {
@@ -20,13 +21,28 @@ type PushSubRow = {
   auth: string;
 };
 
-/** True if the current UTC HH:MM is at or past the given reminder_time. */
-function reminderTimePassed(reminderTime: string | null, now: Date): boolean {
-  if (!reminderTime) return true; // no time set — always eligible
-  const [h, m] = reminderTime.split(":").map(Number);
-  const nowMin = now.getUTCHours() * 60 + now.getUTCMinutes();
-  const targetMin = h * 60 + m;
-  return nowMin >= targetMin;
+/** Current HH:MM in the given IANA timezone (fallback: UTC). */
+function timeInZone(tz: string | null, now: Date): { minutes: number; date: string } {
+  try {
+    const parts = new Intl.DateTimeFormat("en-CA", {
+      timeZone: tz ?? "UTC",
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: false,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    }).formatToParts(now);
+    const get = (t: string) => parts.find((p) => p.type === t)?.value ?? "";
+    const h = Number(get("hour")) % 24;
+    const m = Number(get("minute"));
+    return { minutes: h * 60 + m, date: `${get("year")}-${get("month")}-${get("day")}` };
+  } catch {
+    return {
+      minutes: now.getUTCHours() * 60 + now.getUTCMinutes(),
+      date: now.toISOString().slice(0, 10),
+    };
+  }
 }
 
 Deno.serve(async (req: Request) => {
@@ -74,12 +90,11 @@ Deno.serve(async (req: Request) => {
     );
 
     const now = new Date();
-    const today = now.toISOString().slice(0, 10);
 
     // --- 1. Users with reminders enabled ---
     const { data: reminderUsers, error: ruErr } = await supabase
       .from("user_settings")
-      .select("user_id, reminder_time")
+      .select("user_id, reminder_time, timezone")
       .eq("reminder_enabled", true);
 
     if (ruErr) throw new Error(ruErr.message);
@@ -95,8 +110,13 @@ Deno.serve(async (req: Request) => {
     let failed = 0;
 
     for (const u of reminderUsers as ReminderUser[]) {
-      // --- 2. Skip if reminder time hasn't passed yet ---
-      if (!reminderTimePassed(u.reminder_time, now)) continue;
+      const { minutes: nowMin, date: todayLocal } = timeInZone(u.timezone, now);
+
+      // --- 2. Skip if reminder time hasn't passed yet (in the user's timezone) ---
+      if (u.reminder_time) {
+        const [h, m] = u.reminder_time.split(":").map(Number);
+        if (nowMin < h * 60 + m) continue;
+      }
 
       // --- 3. Skip if already reminded today ---
       const { data: logRow } = await supabase
@@ -105,7 +125,7 @@ Deno.serve(async (req: Request) => {
         .eq("user_id", u.user_id)
         .maybeSingle();
 
-      if (logRow && logRow.last_sent_date === today) continue;
+      if (logRow && logRow.last_sent_date === todayLocal) continue;
 
       // --- 4. Count due cards (next_review_at <= now) ---
       const nowIso = now.toISOString();
@@ -166,7 +186,7 @@ Deno.serve(async (req: Request) => {
         await supabase
           .from("reminder_sent_log")
           .upsert(
-            { user_id: u.user_id, last_sent_date: today },
+            { user_id: u.user_id, last_sent_date: todayLocal },
             { onConflict: "user_id" },
           );
       }

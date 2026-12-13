@@ -3,7 +3,7 @@
   "functions": {
     "send-daily-reminders": {
       "hasChanged": false,
-      "hash": "bfbf58e1b7ffb9f24c087a6ef9467fe5b097171792a4219cbb801048b2cfd809"
+      "hash": "94e2a4c72131c554838f01c57f83d1eaab0a3071e133b972fac82cca0db51a62"
     },
     "subscribe-push": {
       "hasChanged": false,

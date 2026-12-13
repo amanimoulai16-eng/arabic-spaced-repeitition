@@ -228,7 +228,7 @@ export function useReminders(dueCount: number, lastReviewDate: string | null) {
     try {
       const { data, error } = await supabase
         .from('user_settings')
-        .select('reminder_enabled, reminder_time')
+        .select('reminder_enabled, reminder_time, timezone')
         .eq('user_id', userId)
         .maybeSingle();
       if (error) return;
@@ -236,6 +236,14 @@ export function useReminders(dueCount: number, lastReviewDate: string | null) {
         enabled: data?.reminder_enabled ?? false,
         time: data?.reminder_time || DEFAULT_TIME,
       });
+      // Keep the stored timezone current so server-side reminders fire in local time
+      const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+      if (data && data.timezone !== tz) {
+        void saveSettings(userId, {
+          enabled: data?.reminder_enabled ?? false,
+          time: data?.reminder_time || DEFAULT_TIME,
+        });
+      }
     } catch {
       // network — keep defaults
     } finally {
@@ -253,6 +261,7 @@ export function useReminders(dueCount: number, lastReviewDate: string | null) {
             user_id: userId,
             reminder_enabled: next.enabled,
             reminder_time: next.time,
+            timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
             updated_at: new Date().toISOString(),
           });
       } catch {
