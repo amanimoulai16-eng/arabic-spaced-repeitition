@@ -10,8 +10,6 @@ type ReminderState = {
 type Permission = 'default' | 'granted' | 'denied' | 'unsupported';
 
 const DEFAULT_TIME = '09:00';
-const STORAGE_KEY = 'tikrar_reminder_last_fired';
-const PERIODIC_SYNC_TAG = 'tikrar-daily-reminder';
 const VAPID_KEY_CACHE = 'tikrar_vapid_public_key';
 
 function base64UrlToUint8Array(base64url: string): Uint8Array {
@@ -65,30 +63,10 @@ async function getSWRegistration(): Promise<ServiceWorkerRegistration | null> {
   }
 }
 
-/**
- * Cache the reminder config in the SW's Cache Storage so the periodic
- * background sync event can read it even when no client (tab) is open.
- */
-async function cacheReminderConfig(
-  reg: ServiceWorkerRegistration,
-  config: {
-    enabled: boolean;
-    time: string;
-    lastFired: string | null;
-    body: string;
-  },
-): Promise<void> {
-  try {
-    reg.active?.postMessage({
-      type: 'CACHE_REMINDER_CONFIG',
-      config,
-    });
-  } catch {
-    // SW not active yet — ignore
-  }
-}
-
-export function useReminders(dueCount: number, lastReviewDate: string | null) {
+export function useReminders(
+  _dueCount: number,
+  _lastReviewDate: string | null,
+) {
   const [state, setState] = useState<ReminderState>({
     enabled: false,
     time: DEFAULT_TIME,
@@ -96,15 +74,10 @@ export function useReminders(dueCount: number, lastReviewDate: string | null) {
   const [permission, setPermission] = useState<Permission>('default');
   const [loaded, setLoaded] = useState(false);
 
-  const timerRef = useRef<number | null>(null);
-  // Mirror state into a ref so callbacks (update, maybeFireNotification) read
-  // fresh values without being re-created on every state change.
+  // Mirror state into a ref so the update callback reads fresh values
+  // without being re-created on every state change.
   const stateRef = useRef(state);
   stateRef.current = state;
-  // Keep the latest dueCount / lastReviewDate accessible to the scheduler
-  // without rescheduling on every change.
-  const ctxRef = useRef({ dueCount, lastReviewDate });
-  ctxRef.current = { dueCount, lastReviewDate };
 
   // --- Notification permission tracking ---
   useEffect(() => {
@@ -314,157 +287,6 @@ export function useReminders(dueCount: number, lastReviewDate: string | null) {
     },
     [saveSettings, requestPermission, registerPush, unregisterPush],
   );
-
-  // --- Core: fire a notification if conditions are met ---
-  const maybeFireNotification = useCallback(async () => {
-    // Reminders are delivered by server-sent Web Push; this local fallback is disabled.
-    return;
-    const { enabled, time } = stateRef.current;
-    if (!enabled) return;
-    if (!('Notification' in window)) return;
-    if (Notification.permission !== 'granted') return;
-
-    // Only fire at the chosen time (within a 2-minute window)
-    const now = new Date();
-    const [h, m] = time.split(':').map(Number);
-    const target = new Date(now);
-    target.setHours(h, m, 0, 0);
-    const diffMin = Math.abs(now.getTime() - target.getTime()) / 60000;
-    if (diffMin > 2) return;
-
-    // Only once per day
-    const todayKey = now.toISOString().slice(0, 10);
-    const lastFired = localStorage.getItem(STORAGE_KEY);
-    if (lastFired === todayKey) return;
-
-    const { dueCount: due, lastReviewDate } = ctxRef.current;
-    const reviewedToday = lastReviewDate === todayKey;
-    if (reviewedToday) return;
-    if (due === 0) return;
-
-    const body = `You have ${due} card${due === 1 ? '' : 's'} due for review today.`;
-
-    // Prefer SW-based notification (works when page is not focused)
-    const reg = await getSWRegistration();
-    if (reg) {
-      try {
-        await reg.showNotification('Tikrar — تكرار', {
-          body,
-          tag: 'tikrar-daily-reminder',
-          icon: '/icon-192.png',
-          badge: '/icon-192.png',
-          data: { url: '/' },
-        });
-        localStorage.setItem(STORAGE_KEY, todayKey);
-        // Update the cached config so periodic sync doesn't double-fire
-        await cacheReminderConfig(reg, {
-          enabled,
-          time,
-          lastFired: todayKey,
-          body,
-        });
-        return;
-      } catch {
-        // fall through to page-level notification
-      }
-    }
-
-    // Fallback: page-level notification
-    try {
-      const n = new Notification('Tikrar — تكرار', {
-        body,
-        tag: 'tikrar-daily-reminder',
-        icon: '/icon-192.png',
-        badge: '/icon-192.png',
-      });
-      n.onclick = () => {
-        window.focus();
-        n.close();
-      };
-      localStorage.setItem(STORAGE_KEY, todayKey);
-    } catch {
-      // ignore
-    }
-  }, []);
-
-  // --- Scheduler: check every minute while the app is open ---
-  useEffect(() => {
-    if (!state.enabled) {
-      if (timerRef.current) {
-        window.clearInterval(timerRef.current);
-        timerRef.current = null;
-      }
-      return;
-    }
-    const tick = () => void maybeFireNotification();
-    tick();
-    timerRef.current = window.setInterval(tick, 60_000);
-    return () => {
-      if (timerRef.current) {
-        window.clearInterval(timerRef.current);
-        timerRef.current = null;
-      }
-    };
-  }, [state.enabled, maybeFireNotification]);
-
-  // --- Register periodic background sync (experimental, Chrome/Edge) ---
-  // This lets the SW wake up periodically even when the app is closed and
-  // show a notification if the user has due cards.
-  useEffect(() => {
-    if (!state.enabled) return;
-    if (!('serviceWorker' in navigator)) return;
-    if (!('PeriodicSyncManager' in window)) return;
-
-    let cancelled = false;
-    (async () => {
-      const reg = await getSWRegistration();
-      if (!reg || cancelled) return;
-      try {
-        // Check if already registered
-        const tags = await (reg as ServiceWorkerRegistration & {
-          periodicSync?: { getTags(): Promise<string[]> };
-        }).periodicSync?.getTags();
-        if (tags?.includes(PERIODIC_SYNC_TAG)) return;
-
-        await (reg as ServiceWorkerRegistration & {
-          periodicSync?: { register(
-            tag: string,
-            options?: { minInterval?: number },
-          ): Promise<void> };
-        }).periodicSync?.register(PERIODIC_SYNC_TAG, {
-          // 24 hours in milliseconds — the browser may adjust this
-          minInterval: 24 * 60 * 60 * 1000,
-        });
-      } catch {
-        // Periodic sync not supported or permission denied — page-side
-        // scheduler still works when the app is open
-      }
-    })();
-
-    return () => {
-      cancelled = true;
-    };
-  }, [state.enabled]);
-
-  // --- Cache reminder config in SW for periodic sync to read ---
-  useEffect(() => {
-    if (!state.enabled) return;
-    void (async () => {
-      const reg = await getSWRegistration();
-      if (!reg) return;
-      const todayKey = new Date().toISOString().slice(0, 10);
-      const { dueCount: due } = ctxRef.current;
-      const body = due > 0
-        ? `You have ${due} card${due === 1 ? '' : 's'} due for review today.`
-        : 'You have cards due for review today.';
-      cacheReminderConfig(reg, {
-        enabled: state.enabled,
-        time: state.time,
-        lastFired: localStorage.getItem(STORAGE_KEY) ?? todayKey,
-        body,
-      });
-    })();
-  }, [state.enabled, state.time, dueCount]);
 
   // --- Register push when reminders enabled and permission granted ---
   useEffect(() => {
