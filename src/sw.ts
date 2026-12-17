@@ -80,7 +80,7 @@ self.addEventListener('push', (event) => {
         body,
         tag: payload.tag || 'tikrar-daily-reminder',
         icon: '/icon-192.png',
-        badge: '/icon-192.png',
+        badge: '/icon-badge.png',
         data: { url: payload.url || '/' },
       };
       await self.registration.showNotification(payload.title || 'تكرار', options);
