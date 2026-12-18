@@ -652,22 +652,7 @@ export default function App() {
         <header className="flex items-center justify-between gap-3 sm:gap-4 mb-5 sm:mb-6 flex-wrap">
           <div className="brand">
             <h1 className="font-display font-black text-[24px] sm:text-[28px] m-0 mb-0.5 tracking-tight flex items-center">
-              <svg
-                className="inline-block ml-2"
-                width="30"
-                height="24"
-                viewBox="0 0 34 26"
-                fill="none"
-              >
-                <path
-                  d="M1 4 Q 3 22 17 22 Q 31 22 33 4"
-                  stroke="#E8B44E"
-                  strokeWidth="2.5"
-                  strokeLinecap="round"
-                  fill="none"
-                />
-                <circle cx="17" cy="21.4" r="2.6" fill="#E8B44E" />
-              </svg>
+              <img src="/icon-192.png" className="h-8 w-8 rounded-lg" />
               {t('app_name')}
             </h1>
             <div className="m-0 text-text-muted text-[12px] sm:text-[13px] flex items-center gap-2">
