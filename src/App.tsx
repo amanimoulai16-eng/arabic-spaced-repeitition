@@ -651,8 +651,8 @@ export default function App() {
         {/* Header */}
         <header className="flex items-center justify-between gap-3 sm:gap-4 mb-5 sm:mb-6 flex-wrap">
           <div className="brand">
-            <h1 className="font-display font-black text-[24px] sm:text-[28px] m-0 mb-0.5 tracking-tight flex items-center">
-              <img src="/icon-192.png" className="h-8 w-8 rounded-lg" />
+            <h1 className="font-display font-black text-[24px] sm:text-[28px] m-0 mb-0.5 tracking-tight flex items-center gap-3">
+              <img src="/logo-mark.svg" className="h-8 w-auto" />
               {t('app_name')}
             </h1>
             <div className="m-0 text-text-muted text-[12px] sm:text-[13px] flex items-center gap-2">
