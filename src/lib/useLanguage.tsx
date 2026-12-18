@@ -39,10 +39,14 @@ export function useLanguage() {
 
   const changeLang = useCallback((newLang: Lang) => {
     setLang(newLang);
-    supabase
-      .from('profiles')
-      .update({ preferred_lang: newLang })
-      .then(() => {});
+    void (async () => {
+      const { data } = await supabase.auth.getUser();
+      if (!data.user) return;
+      await supabase
+        .from('profiles')
+        .update({ preferred_lang: newLang })
+        .eq('id', data.user.id);
+    })();
   }, []);
 
   const t = useCallback((key: string, ...args: never[]): string => getT(lang)(key, ...args), [lang]);
